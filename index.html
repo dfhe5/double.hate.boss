@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>加班的凝視 - 試算表串接版</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=DotGothic16&family=Press+Start+2P&display=swap" rel="stylesheet">
+    <style>
+        :root { --console-body: #4a4a7d; --screen-frame: #222; }
+        body { background-color: #1a1a1a; color: #fff; font-family: 'DotGothic16', sans-serif; display: flex; justify-content: center; align-items: center; min-height: 100vh; overflow: hidden; }
+        #game-boy-console { background: var(--console-body); padding: 30px; border-radius: 15px 15px 80px 15px; box-shadow: inset -10px -10px 0px rgba(0,0,0,0.4), 15px 15px 0px #000; position: relative; max-width: 900px; width: 95%; border: 6px solid #000; }
+        #screen-border { background: var(--screen-frame); padding: 15px; border-radius: 10px; border: 4px solid #000; position: relative; }
+        #game-stage { width: 100%; height: 550px; background: #000; position: relative; overflow: hidden; image-rendering: pixelated; }
+
+        /* 註冊畫面 */
+        #login-screen { position: absolute; inset: 0; z-index: 200; background: #1a1a1a; display: flex; flex-direction: column; justify-content: center; align-items: center; }
+        .pixel-input { background: #000; border: 4px solid #fff; padding: 10px; color: #fff; text-align: center; width: 250px; margin-bottom: 10px; }
+        .pixel-btn { background: #fff; color: #000; border: 4px solid #000; padding: 10px 20px; font-weight: bold; cursor: pointer; }
+        .pixel-btn:hover { background: #ff00ff; color: #fff; }
+
+        /* 遊戲元素 - 嚴格遵守小寫 .png */
+        #start-screen { position: absolute; inset: 0; z-index: 100; background: url('IMG_0112.png') no-repeat center center; background-size: cover; display: none; justify-content: flex-end; align-items: flex-end; }
+        #bg-office { position: absolute; inset: 0; background: url('辦公室.jpg') no-repeat center center; background-size: cover; opacity: 0; transition: opacity 1s; z-index: 1; }
+        .char-layer { position: absolute; bottom: 150px; width: 100%; display: flex; justify-content: space-around; align-items: flex-end; padding: 0 40px; z-index: 5; pointer-events: none; }
+        .char-img { max-height: 350px; width: auto; object-fit: contain; filter: drop-shadow(6px 6px 0px rgba(0,0,0,0.5)); transition: transform 0.5s, opacity 0.5s; }
+        #dialogue-ui, #end-panel { position: absolute; bottom: 10px; left: 10px; right: 10px; height: 140px; border: 6px solid #000; padding: 15px 20px; z-index: 20; }
+        #dialogue-ui { background: #fff; color: #000; display: none; cursor: pointer; }
+        #end-panel { background: #7b2cbf; color: #fff; display: none; z-index: 200; }
+        #name-box { position: absolute; top: -25px; left: 20px; background: #000; color: #fff; padding: 2px 15px; border: 3px solid #fff; font-size: 10px; }
+        #options-ui { position: absolute; inset: 0; background: rgba(0,0,0,0.85); z-index: 50; display: none; flex-direction: column; justify-content: center; align-items: center; gap: 15px; }
+        .choice-btn { background: #fff; color: #000; border: 4px solid #000; padding: 15px 25px; width: 80%; max-width: 450px; font-weight: bold; cursor: pointer; }
+        .choice-btn:hover { background: #ff00ff; color: #fff; }
+        .shake { animation: shakeAnim 0.2s infinite; }
+        @keyframes shakeAnim { 0%, 100% { transform: translate(2px, 2px); } 50% { transform: translate(-2px, -2px); } }
+    </style>
+</head>
+<body>
+
+<div id="game-boy-console">
+    <div id="screen-border">
+        <div id="game-stage">
+            <div id="login-screen">
+                <h2 class="text-xl mb-4 font-bold">請輸入名字註冊玩家</h2>
+                <input type="text" id="player-name" class="pixel-input" placeholder="Name...">
+                <button class="pixel-btn" onclick="submitToSheet()">註冊並進入遊戲</button>
+                <p id="loading-msg" class="mt-4 hidden animate-pulse">正在存入試算表...</p>
+            </div>
+            
+            <div id="start-screen">
+                <div onclick="initGame()" style="margin:0 30px 30px 0; background:#fff; border:6px solid #000; padding:12px 20px; cursor:pointer; box-shadow:6px 6px 0px #ff00ff;">
+                    <span class="font-bold">進入遊戲</span>
+                </div>
+            </div>
+
+            <div id="bg-office"></div>
+            <div class="char-layer">
+                <img id="boss-sprite" class="char-img" src="IMG_0113.png">
+                <img id="heroine-sprite" class="char-img" src="IMG_0111.png">
+            </div>
+
+            <div id="dialogue-ui" onclick="handleInput()">
+                <div id="name-box">BOSS</div>
+                <div id="text-box">...</div>
+            </div>
+
+            <div id="options-ui">
+                <div class="choice-btn" onclick="runEnd('A')">>> 好的，我今晚會改好的。</div>
+                <div class="choice-btn" onclick="runEnd('B')">>> 肥總，數據證明這是最佳方案。</div>
+                <div class="choice-btn" onclick="triggerC()">>> 我不幹了！你自己寫吧！</div>
+            </div>
+
+            <div id="end-panel">
+                <h1 id="end-title" class="text-lg font-bold mb-1 text-yellow-300">ENDING</h1>
+                <p id="end-desc" class="text-base"></p>
+                <div class="absolute bottom-2 right-4"><button onclick="location.reload()" class="bg-white text-black px-4 py-1 border-2 border-black font-bold">返回封面</button></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    // 在此貼上妳的 Google 網址
+    const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxL8OfO7kxhk1ClD2XWkySwJQfPk-WF56a_WTvQtv0o-KB9wzXUuZ8erbc5HFjTTM5y/exec";
+
+    async function submitToSheet() {
+        const name = document.getElementById('player-name').value;
+        if (!name) return alert("請輸入名字！");
+        document.getElementById('loading-msg').classList.remove('hidden');
+        try {
+            await fetch(`${SCRIPT_URL}?name=${encodeURIComponent(name)}`, { method: 'POST', mode: 'no-cors' });
+            document.getElementById('login-screen').style.display = 'none';
+            document.getElementById('start-screen').style.display = 'flex';
+        } catch (e) {
+            alert("連結失敗，請確認網址正確。");
+        }
+    }
+
+    let step = 0; let isLocked = false;
+    const boss = document.getElementById('boss-sprite');
+    const heroine = document.getElementById('heroine-sprite');
+    const nameBox = document.getElementById('name-box');
+    const textBox = document.getElementById('text-box');
+
+    function initGame() {
+        document.getElementById('start-screen').style.display = 'none';
+        document.getElementById('bg-office').style.opacity = '1';
+        document.getElementById('dialogue-ui').style.display = 'block';
+        render();
+    }
+
+    function handleInput() {
+        if (isLocked || document.getElementById('options-ui').style.display === 'flex') return;
+        step++; if (step < 7) render();
+    }
+
+    function render() {
+        // 嚴格遵守小寫 .png
+        const script = [
+            {n:"老闆", t:"小愛...這報告我覺得不行。是不是太『傳統』了點？", b:"IMG_0113.png", h:"IMG_0111.png"},
+            {n:"老闆", t:"我需要視覺衝擊！那種會讓人『哇！』一聲的感覺！", b:"IMG_0113.png"},
+            {n:"老闆", t:"......", b:"IMG_0114.png"},
+            {n:"小愛", t:"（又是這種沉默...他到底想說什麼...）", b:"IMG_0114.png", h:"IMG_0111.png"},
+            {n:"老闆", t:"妳有沒有在聽！我是在鍛鍊妳！", b:"IMG_0116.png", shake:true},
+            {n:"老闆", t:"立刻重做！明天早上我要看到新版本！", b:"IMG_0116.png"},
+            {n:"系統", t:"妳打算怎麼做？", showChoices:true}
+        ];
+        const cur = script[step];
+        if (cur.showChoices) { document.getElementById('options-ui').style.display = 'flex'; return; }
+        nameBox.innerText = cur.n; textBox.innerText = cur.t;
+        if (cur.b) boss.src = cur.b;
+        if (cur.h) heroine.src = cur.h;
+        if (cur.shake) boss.classList.add('shake'); else boss.classList.remove('shake');
+    }
+
+    function runEnd(type) {
+        document.getElementById('options-ui').style.display = 'none';
+        isLocked = true;
+        if (type === 'A') {
+            nameBox.innerText = "小愛"; textBox.innerText = "好的...我會改好的...";
+            boss.src = "IMG_0114.png";
+            setTimeout(() => showFinal("結局 A：社畜的無限循環", "妳選擇了屈服，靈魂漸漸枯萎。"), 2500);
+        } else if (type === 'B') {
+            nameBox.innerText = "小愛"; textBox.innerText = "肥總，數據證明這是最佳方案。";
+            setTimeout(() => {
+                boss.src = "IMG_0115.png"; nameBox.innerText = "老闆"; textBox.innerText = "喔？數據嗎？那妳下班吧。";
+                setTimeout(() => {
+                    heroine.src = "IMG_0110.png"; nameBox.innerText = "小愛"; textBox.innerText = "謝謝老闆！";
+                    showFinal("結局 B：專業的轉機", "堅持專業贏得了尊重。");
+                }, 2000);
+            }, 1000);
+        }
+    }
+
+    function triggerC() {
+        document.getElementById('options-ui').style.display = 'none';
+        isLocked = true;
+        nameBox.innerText = "小愛"; textBox.innerText = "我不幹了！自己寫吧！";
+        heroine.style.transform = "translateX(600px)"; heroine.style.opacity = "0";
+        setTimeout(() => {
+            boss.src = "IMG_0116.png"; nameBox.innerText = "老闆"; textBox.innerText = "喂！給我回來！";
+            setTimeout(() => {
+                boss.src = "IMG_0113.png"; nameBox.innerText = "老闆"; textBox.innerText = "走了？明天誰打報表？";
+                showFinal("結局 C：自由的代價", "自由的空氣非常清新。");
+            }, 2500);
+        }, 1200);
+    }
+
+    function showFinal(title, desc) {
+        document.getElementById('dialogue-ui').style.display = 'none';
+        document.getElementById('end-title').innerText = title;
+        document.getElementById('end-desc').innerText = desc;
+        document.getElementById('end-panel').style.display = 'block';
+    }
+</script>
+</body>
+</html>
